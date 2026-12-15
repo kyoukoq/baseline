@@ -1,3 +1,3 @@
 locals {
-  ci_probe=true
+  ci_probe = true
 }
