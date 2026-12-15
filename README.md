@@ -1,5 +1,7 @@
 # Baseline
 
+[![Terraform CI](https://github.com/kyoukoq/baseline/actions/workflows/terraform.yml/badge.svg?branch=main&event=push)](https://github.com/kyoukoq/baseline/actions/workflows/terraform.yml)
+
 I built Baseline to practice deploying and monitoring a small HTTP service locally.
 Terraform runs Caddy, Prometheus and Grafana in Docker. I keep the monitoring
 configuration and dashboard in Git so I can rebuild the stack without setting
