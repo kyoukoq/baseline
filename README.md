@@ -29,10 +29,23 @@ terraform plan
 terraform apply
 ```
 
-Check if the server is responding:
+Check the health endpoint. A running server returns `200 OK` with the body `ok`.
 
 ```bash
-curl -I "$(terraform output -raw caddy_url)"
+curl -i "$(terraform output -raw caddy_url)/health"
+```
+
+## HTTP metrics
+
+Caddy serves the site on port 80 and exposes Prometheus metrics at
+`http://baseline-caddy:9180/metrics` inside the `baseline` Docker network.
+Only the site port is published on the host.
+
+To check the request counter, run this command before and after another health check.
+
+```bash
+docker --context rootless exec "$(terraform output -raw container_name)" \
+  wget -qO- http://127.0.0.1:9180/metrics | grep '^caddy_http_requests_total{.*handler="static_response"'
 ```
 
 ## Configuration

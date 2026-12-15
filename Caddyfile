@@ -1,0 +1,13 @@
+{
+	metrics
+}
+
+:80 {
+	respond / "Baseline" 200
+	respond /health "ok" 200
+	respond "Not found" 404
+}
+
+:9180 {
+	metrics /metrics
+}
