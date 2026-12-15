@@ -24,6 +24,16 @@ resource "docker_container" "grafana" {
     content = file("${path.module}/grafana-datasource.yml")
   }
 
+  upload {
+    file    = "/etc/grafana/provisioning/dashboards/baseline.yml"
+    content = file("${path.module}/grafana-dashboards.yml")
+  }
+
+  upload {
+    file    = "/etc/grafana/dashboards/baseline-service-overview.json"
+    content = file("${path.module}/dashboards/baseline-service-overview.json")
+  }
+
   ports {
     internal = 3000
     external = 3001
