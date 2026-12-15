@@ -12,7 +12,7 @@ resource "docker_container" "caddy" {
 
   ports {
     internal = 80
-    external = 8081
+    external = var.http_port
     ip       = "127.0.0.1"
   }
 }
