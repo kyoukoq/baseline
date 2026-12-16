@@ -30,3 +30,21 @@ jobs:
 
       - name: Validate configuration
         run: terraform validate
+
+
+      - name: Validate Caddyfile
+        run: |
+          docker run --rm --network none \
+            -v "$PWD/Caddyfile:/etc/caddy/Caddyfile:ro" \
+            caddy:2.11.9-alpine \
+            caddy validate --config /etc/caddy/Caddyfile --adapter caddyfile
+
+      - name: Validate Prometheus configuration
+        run: |
+          docker run --rm --network none \
+            -v "$PWD/prometheus.yml:/etc/prometheus/prometheus.yml:ro" \
+            --entrypoint /bin/promtool prom/prometheus:v3.13.7 \
+            check config /etc/prometheus/prometheus.yml
+
+      - name: Verify Grafana provisioning
+        run: bash scripts/check-grafana.sh
