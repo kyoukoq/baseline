@@ -6,4 +6,4 @@ providers:
     disableDeletion: true
     allowUiUpdates: true
     options:
-      path: /etc/grafana/dashboards
+      path: /etc/grafana/dashboard
