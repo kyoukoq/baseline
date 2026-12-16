@@ -7,8 +7,9 @@ resource "docker_volume" "grafana" {
 }
 
 resource "docker_container" "grafana" {
-  name  = "baseline-grafana"
-  image = docker_image.grafana.image_id
+  name    = "baseline-grafana"
+  image   = docker_image.grafana.image_id
+  restart = "unless-stopped"
 
   networks_advanced {
     name = docker_network.baseline.name

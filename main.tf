@@ -11,8 +11,9 @@ resource "docker_image" "caddy" {
 }
 
 resource "docker_container" "caddy" {
-  name  = "baseline-caddy"
-  image = docker_image.caddy.image_id
+  name    = "baseline-caddy"
+  image   = docker_image.caddy.image_id
+  restart = "unless-stopped"
 
   networks_advanced {
     name = docker_network.baseline.name

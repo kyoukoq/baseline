@@ -3,8 +3,9 @@ resource "docker_image" "prometheus" {
 }
 
 resource "docker_container" "prometheus" {
-  name  = "baseline-prometheus"
-  image = docker_image.prometheus.image_id
+  name    = "baseline-prometheus"
+  image   = docker_image.prometheus.image_id
+  restart = "unless-stopped"
 
   networks_advanced {
     name = docker_network.baseline.name
