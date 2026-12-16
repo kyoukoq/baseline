@@ -110,6 +110,69 @@ Grafana stores UI changes in the `baseline-grafana-data` volume.
 To keep those changes in Git, export the dashboard as V2 Resource JSON
 and update the file in `dashboards/`.
 
+## CI and testing
+
+[GitHub Actions](.github/workflows/terraform.yml) runs on pull requests
+targeting `main` and on every push to `main`. The `terraform` job must
+pass before I can merge a pull request.
+
+| Check | What it verifies |
+| --- | --- |
+| Terraform | Formatting, provider initialization and configuration validity |
+| Caddy | Caddyfile validation using `caddy validate` |
+| Prometheus | Configuration validation using `promtool check config` |
+| Grafana | Provisioning of the Prometheus data source and dashboard through the Grafana API |
+
+Terraform runs with the backend disabled during initialization and uses
+the committed dependency lock file. The workflow never runs
+`terraform apply`.
+
+### Grafana smoke test
+
+I wrote a [Bash script](scripts/check-grafana.sh) that starts a temporary
+Grafana container using the same image version and provisioning files
+as the Terraform deployment.
+
+The script waits for Grafana to become ready, checks that the Prometheus
+data source exists and retrieves the dashboard by its UID. It removes
+the container when the test finishes, including when a check fails.
+
+The container runs with `--network none`, so the test covers provisioning
+only. I verify live metrics separately in the running stack.
+
+To run the test locally, start Docker and run the following command
+from the project root with Bash and OpenSSL installed.
+
+```bash
+DOCKER_CONTEXT=rootless bash scripts/check-grafana.sh
+```
+
+Expected output
+
+```text
+Waiting for Grafana...
+Checking Prometheus data source...
+Checking Baseline dashboard...
+Grafana provisioning passed.
+```
+
+### Testing failure scenarios
+
+I deliberately introduced two configuration errors in
+[PR #5](https://github.com/kyoukoq/baseline/pull/5) to check whether
+the pipeline would catch them.
+
+| Test | Result |
+| --- | --- |
+| Misspelled `scrape_interval` in `prometheus.yml` | Prometheus rejected the unknown field and the Grafana step was skipped |
+| Changed the Grafana dashboard provisioning path | Grafana started successfully, but the dashboard API returned `404` |
+
+Both configurations passed `terraform validate`. The additional service
+checks caught the errors and branch protection blocked the merge.
+
+I reverted each change, reran the checks and merged the pull request
+once all checks passed.
+
 ## Configuration
 
 To change Caddy's default port, copy the example file if you don't
@@ -143,6 +206,6 @@ you want to keep before confirming.
 
 ## Next steps
 
-- Run Terraform formatting and validation checks in GitHub Actions.
-- Automate deployment and verify the health endpoint after each release.
+- Configure container restart policies through Terraform.
 - Automate host setup with Ansible.
+- Automate deployment and verify the health endpoint after each release.
