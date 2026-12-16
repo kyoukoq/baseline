@@ -186,6 +186,31 @@ Set `http_port` to an available port between 1024 and 65535.
 Run `terraform plan` to review the change, then `terraform apply`
 to recreate the Caddy container with the new port.
 
+### Container restart policies
+
+After restarting WSL, I had to start the Baseline containers manually.
+In [PR #7](https://github.com/kyoukoq/baseline/pull/7), I set
+`restart = "unless-stopped"` for Caddy, Prometheus and Grafana in Terraform.
+Terraform updated all three containers in place. Their IDs stayed the same.
+
+I chose [`unless-stopped`](https://docs.docker.com/engine/containers/start-containers-automatically/)
+so Docker brings running services back after a daemon restart and leaves
+manually stopped containers offline.
+
+| What I tested | What happened |
+| --- | --- |
+| Stopped the Caddy process with `docker exec baseline-caddy caddy stop` | Docker restarted the container and `/health` returned `200 OK`. |
+| Ran `docker stop baseline-caddy` | Caddy stayed stopped. Prometheus showed `DOWN` until I started Caddy again. |
+| Restarted an isolated rootless Docker daemon with two Caddy containers | The running container came back. The one I had stopped manually stayed stopped. |
+
+You can check the current restart policies with `docker inspect`.
+
+```bash
+docker --context rootless inspect \
+  --format '{{.Name}} {{.State.Status}} {{.HostConfig.RestartPolicy.Name}}' \
+  baseline-caddy baseline-prometheus baseline-grafana
+```
+
 ## Outputs
 
 Terraform exposes the Caddy container name, ID and local URL.
@@ -206,6 +231,5 @@ you want to keep before confirming.
 
 ## Next steps
 
-- Configure container restart policies through Terraform.
 - Automate host setup with Ansible.
 - Automate deployment and verify the health endpoint after each release.
