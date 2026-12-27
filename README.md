@@ -3,9 +3,9 @@
 [![Terraform CI](https://github.com/kyoukoq/baseline/actions/workflows/terraform.yml/badge.svg?branch=main&event=push)](https://github.com/kyoukoq/baseline/actions/workflows/terraform.yml)
 
 I built Baseline to practice deploying and monitoring a small HTTP service locally.
-Terraform runs Caddy, Prometheus and Grafana in Docker. I keep the monitoring
-configuration and dashboard in Git so I can rebuild the stack without setting
-up Grafana by hand.
+I use Ansible to prepare my WSL2 environment and Terraform to run Caddy,
+Prometheus and Grafana in rootless Docker. I keep the monitoring configuration
+and dashboard in Git so I can rebuild the stack without setting up Grafana by hand.
 
 ![Grafana dashboard showing Caddy traffic, response times and a 10% HTTP error rate](docs/images/grafana-overview.jpg)
 
@@ -15,10 +15,22 @@ I sent 200 requests to Caddy. Of those, 180 returned `200 OK` and 20 returned
 The **Total Requests** panel shows 204 because Prometheus uses `increase()`
 to estimate the count across the selected time range.
 
-## Local setup
+## How it works
 
-I run Baseline on Ubuntu 24.04 in WSL2 with rootless Docker. All three
-containers share the `baseline` network. Published ports bind to `127.0.0.1`.
+Terraform creates the `baseline` network and all three containers. Only the
+loopback interface (`127.0.0.1`) exposes the service ports on my machine.
+
+```mermaid
+flowchart LR
+    B[Browser]
+    subgraph Docker["Rootless Docker · baseline network"]
+        G[Grafana] -->|Queries| P[Prometheus]
+        P -->|Scrapes /metrics every 15s| C[Caddy]
+    end
+    B -->|3001| G
+    B -->|9091| P
+    B -->|8081| C
+```
 
 | Service | Default URL | What to check |
 | --- | --- | --- |
@@ -28,27 +40,55 @@ containers share the `baseline` network. Published ports bind to `127.0.0.1`.
 
 ## Getting started
 
-You need Terraform 1.12 or later in the 1.x series, Docker with a working
-`rootless` context, Git, Bash and curl.
+I run Baseline on Ubuntu 24.04 in WSL2 with systemd enabled. You need Bash,
+Git, Python 3, Ansible, a stable Terraform release (`>= 1.12.0, < 2.0.0`)
+and rootless Docker with a `rootless` context and a user service.
+The deployment script also uses the GitHub CLI (`gh`) for `--apply`.
 
 ```bash
 git clone https://github.com/kyoukoq/baseline.git
 cd baseline
-docker --context rootless info
-terraform init
-terraform validate
-terraform plan
-terraform apply
+ansible-playbook -i ansible/inventory.ini ansible/setup.yml -K
 ```
 
-Check the health endpoint from the project root.
+Run the [playbook](ansible/setup.yml) as your regular user. Only the APT
+task needs sudo to install `ca-certificates`, `curl`, `git`, `openssl` and
+`uidmap`. Ansible enables and starts the existing Docker user service,
+checks that Docker runs rootless and verifies the Terraform version.
+On my second run, Ansible reported `changed=0`.
+
+## Local deployment
+
+I run [deploy.sh](scripts/deploy.sh) locally after GitHub Actions passes.
+Merging a pull request does not change the containers on my machine.
 
 ```bash
-curl -i "$(terraform output -raw caddy_url)/health"
+bash scripts/deploy.sh --plan
+gh auth status
+bash scripts/deploy.sh --apply
 ```
 
-Expect `200 OK` with the body `ok`. The root path returns `Baseline`.
-Other paths return `404 Not Found`.
+- **`--plan`** checks Docker, initializes Terraform with the committed lock
+  file, validates the configuration and previews changes. It works on a feature branch.
+- **`--apply`** requires a clean `main` branch at the same commit as `main`
+  on GitHub. The latest push workflow for that commit must have passed.
+  If `gh` needs authentication, run `gh auth login` first. Terraform shows
+  the plan and asks for approval when there are changes.
+- **`--health`** repeats the post-deployment checks using the existing local
+  Terraform state. It does not run `terraform apply`.
+
+| Service | What the script checks after apply |
+| --- | --- |
+| Caddy | `/health` returns `ok` at the URL from `terraform output -raw caddy_url` |
+| Prometheus | `/-/ready` responds successfully on port 9091 |
+| Grafana | `/api/health` reports `"database": "ok"` on port 3001 |
+
+If a check fails, the script exits with an error. It does not roll back
+the deployment. After fixing the issue, I can rerun just the checks.
+
+```bash
+bash scripts/deploy.sh --health
+```
 
 ## Monitoring
 
@@ -122,38 +162,19 @@ pass before I can merge a pull request.
 | Caddy | Caddyfile validation using `caddy validate` |
 | Prometheus | Configuration validation using `promtool check config` |
 | Grafana | Provisioning of the Prometheus data source and dashboard through the Grafana API |
+| Ansible | Playbook syntax with the local inventory |
 
 Terraform runs with the backend disabled during initialization and uses
 the committed dependency lock file. The workflow never runs
 `terraform apply`.
 
-### Grafana smoke test
-
-I wrote a [Bash script](scripts/check-grafana.sh) that starts a temporary
-Grafana container using the same image version and provisioning files
-as the Terraform deployment.
-
-The script waits for Grafana to become ready, checks that the Prometheus
-data source exists and retrieves the dashboard by its UID. It removes
-the container when the test finishes, including when a check fails.
-
-The container runs with `--network none`, so the test covers provisioning
-only. I verify live metrics separately in the running stack.
-
-To run the test locally, start Docker and run the following command
-from the project root with Bash and OpenSSL installed.
+The [Grafana smoke test](scripts/check-grafana.sh) starts a temporary
+container with `--network none`, looks up the data source and dashboard
+by UID, then removes the container. I check live metrics separately in
+the running stack. To repeat the provisioning test locally, run
 
 ```bash
 DOCKER_CONTEXT=rootless bash scripts/check-grafana.sh
-```
-
-Expected output
-
-```text
-Waiting for Grafana...
-Checking Prometheus data source...
-Checking Baseline dashboard...
-Grafana provisioning passed.
 ```
 
 ### Testing failure scenarios
@@ -183,8 +204,8 @@ cp -i terraform.tfvars.example terraform.tfvars
 ```
 
 Set `http_port` to an available port between 1024 and 65535.
-Run `terraform plan` to review the change, then `terraform apply`
-to recreate the Caddy container with the new port.
+Run `bash scripts/deploy.sh --plan` to review the change, then use
+`--apply` to recreate Caddy with the new port. Git ignores `terraform.tfvars`.
 
 ### Container restart policies
 
@@ -228,8 +249,3 @@ terraform destroy
 
 This also removes the Grafana volume. Export any dashboard changes
 you want to keep before confirming.
-
-## Next steps
-
-- Automate host setup with Ansible.
-- Automate deployment and verify the health endpoint after each release.
