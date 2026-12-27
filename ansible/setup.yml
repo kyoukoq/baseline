@@ -1,0 +1,54 @@
+---
+- name: Prepare the Baseline host
+  hosts: baseline
+  gather_facts: false
+
+  tasks:
+    - name: Install Baseline dependencies
+      become: true
+      ansible.builtin.apt:
+        name:
+          - ca-certificates
+          - curl
+          - git
+          - openssl
+          - uidmap
+        state: present
+        update_cache: true
+        cache_valid_time: 3600
+
+    - name: Enable and start rootless Docker
+      ansible.builtin.systemd_service:
+        name: docker.service
+        scope: user
+        enabled: true
+        state: started
+    
+    - name: Read Docker Engine information
+      ansible.builtin.command: docker --context rootless info --format json
+      register: docker_info
+      changed_when: false
+      check_mode: false
+
+    - name: Verify rootless Docker
+      ansible.builtin.assert:
+        that:
+          - "'name=rootless' in (docker_info.stdout | from_json).SecurityOptions"
+        fail_msg: "The Docker daemon is not running in rootless mode."
+
+    - name: Read the Terraform version
+      ansible.builtin.command: terraform version -json
+      register: terraform_info
+      changed_when: false
+      check_mode: false
+
+    - name: Check Terraform compatibility
+      vars:
+        tf_version: "{{ (terraform_info.stdout | from_json).terraform_version }}"
+      ansible.builtin.assert:
+        that:
+          - "'-' not in tf_version.split('+')[0]"
+          - tf_version is version('1.12.0', '>=', version_type='semver')
+          - tf_version is version('2.0.0', '<', version_type='semver')
+        fail_msg: "Terraform {{ tf_version }} does not meet the requirements in versions.tf."
+        success_msg: "Terraform {{ tf_version }} is compatible with Baseline."
